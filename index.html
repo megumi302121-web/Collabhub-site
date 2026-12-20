@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="CollabHub helps small creators find collab partners in their niche, language and audience size.">
+<title>CollabHub: find collab partners</title>
+<style>
+:root{--bg:#fbf7f2;--fg:#1f1b16;--mut:#6b6258;--card:#fff;--ac:#e8590c;--acf:#fff;--bd:#e6ddd1;--ok:#2b8a3e;--er:#c92a2a}
+@media(prefers-color-scheme:dark){:root{--bg:#16130f;--fg:#f3ece3;--mut:#a99d8f;--card:#211d17;--ac:#ff8a3d;--acf:#1a1208;--bd:#363026;--ok:#69db7c;--er:#ff8787;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.w{max-width:720px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+h1{font-size:22px;margin:0}h2{margin:0 0 8px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:4px 0 12px}
+button,.btn{border:1px solid var(--bd);background:var(--card);color:var(--fg);padding:8px 14px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+nav button.on,.btn.p{background:var(--ac);color:var(--acf);border-color:var(--ac);font-weight:600}
+button:disabled{opacity:.6;cursor:default}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:520px){.row{grid-template-columns:1fr}}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mut{color:var(--mut);font-size:14px}.ok{color:var(--ok);font-weight:600}.err{color:var(--er)}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--bd);margin-right:4px;color:var(--mut)}
+.code{font:700 22px ui-monospace,monospace;letter-spacing:2px;color:var(--ac)}
+a{color:var(--ac)}ul{padding-left:20px}.price{font-size:28px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="w" id="app"><p class="mut">Loading…</p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SB_URL="https://vnhlrdkcgdypnioomayi.supabase.co";
+const SB_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZuaGxyZGtjZ2R5cG5pb29tYXlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NDEwNDUsImV4cCI6MjExMzIxNzA0NX0.shCsiAqNwivoCR-C9LRePpuB-Ulx4iCYdC5SXrmgUcE";
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const NICHES=["Cooking","Gaming","Fitness","Vlog","Education","Tech","Music","Comedy","Other"];
+const LANGS=["Bengali","Hindi","English"];
+const SIZES=["0-1K","1K-10K","10K-50K","50K+"];
+const root=document.getElementById("app");
+let me=null,prof=null,tab="matches",mode="in",note="",reqs=[];
+
+try{const q=new URLSearchParams(location.search).get("ref");if(q)localStorage.setItem("ref",q.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,12))}catch(e){}
+
+function h(tag,props,...kids){
+ const e=document.createElement(tag);
+ for(const[k,v]of Object.entries(props||{})){
+  if(k==="class")e.className=v;
+  else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);
+  else if(v!==false&&v!=null)e.setAttribute(k,v);
+ }
+ kids.flat().forEach(c=>{if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c))});
+ return e;
+}
+const safeUrl=u=>/^https?:\/\//i.test(u||"")?u:null;
+const field=(label,el)=>h("div",{},h("label",{},label),el);
+const sel=(opts,val)=>{const s=h("select",{});opts.forEach(o=>s.append(h("option",{value:o,selected:o===val?"":null},o)));return s};
+const head=()=>h("header",{},h("h1",{},"🤝 CollabHub"),me?h("button",{onclick:()=>sb.auth.signOut()},"Log out"):null);
+const link=u=>{const s=safeUrl(u);return s?h("a",{href:s,target:"_blank",rel:"noopener noreferrer"},"View channel"):null};
+
+/* ---------- auth ---------- */
+function viewAuth(){
+ const em=h("input",{type:"email",placeholder:"you@email.com",autocomplete:"email"});
+ const pw=h("input",{type:"password",placeholder:"Password (min 8 characters)",autocomplete:mode==="in"?"current-password":"new-password"});
+ const go=h("button",{class:"btn p",onclick:async()=>{
+  const email=em.value.trim(),password=pw.value;
+  if(!email||password.length<8){note="Enter your email and a password of at least 8 characters.";return viewAuth()}
+  go.disabled=true;
+  const r=mode==="in"?await sb.auth.signInWithPassword({email,password}):await sb.auth.signUp({email,password});
+  if(r.error){note=r.error.message;return viewAuth()}
+  if(mode==="up"&&!r.data.session){note="Check your email to confirm your address, then log in.";mode="in";return viewAuth()}
+ }},mode==="in"?"Log in":"Create account");
+ root.replaceChildren(head(),h("div",{class:"card"},
+  h("h2",{},mode==="in"?"Welcome back":"Join CollabHub"),
+  h("p",{class:"mut"},"Find creators in your niche to collaborate with. Free to start."),
+  field("Email",em),field("Password",pw),h("p",{},go),
+  note&&h("p",{class:"err"},note),
+  h("p",{class:"mut"},mode==="in"?"New here? ":"Already have an account? ",
+   h("a",{href:"#",onclick:e=>{e.preventDefault();mode=mode==="in"?"up":"in";note="";viewAuth()}},mode==="in"?"Create an account":"Log in"))));
+}
+
+/* ---------- profile form ---------- */
+function profileForm(b,isNew){
+ const v=prof||{};
+ const n=h("input",{value:v.name||"",maxlength:80}),
+  l=h("input",{value:v.channel_link||"",placeholder:"https://youtube.com/@yourchannel"}),
+  ni=sel(NICHES,v.niche),la=sel(LANGS,v.language),sz=sel(SIZES,v.audience_size),
+  g=h("input",{value:v.goal||"",maxlength:300,placeholder:"e.g. cooking challenge video"}),
+  m=h("span",{class:"err"});
+ const save=h("button",{class:"btn p",onclick:async()=>{
+  const row={name:n.value.trim(),channel_link:l.value.trim()||null,niche:ni.value,language:la.value,audience_size:sz.value,goal:g.value.trim()||null};
+  if(!row.name){m.textContent="Please enter a name.";return}
+  if(row.channel_link&&!safeUrl(row.channel_link)){m.textContent="Channel link must start with https://";return}
+  save.disabled=true;m.textContent="";
+  let r;
+  if(isNew){let ref=null;try{ref=localStorage.getItem("ref")}catch(e){}
+   r=await sb.from("profiles").insert({id:me.id,...row,referred_by:ref})}
+  else r=await sb.from("profiles").update(row).eq("id",me.id);
+  save.disabled=false;
+  if(r.error){m.textContent=r.error.message;return}
+  if(isNew)return boot();
+  Object.assign(prof,row);m.className="ok";m.textContent="Saved ✓";
+ }},isNew?"Create my profile":"Save changes");
+ b.append(h("div",{class:"card"},field("Channel / creator name",n),field("Channel link",l),
+  h("div",{class:"row"},field("Niche",ni),field("Main language",la)),
+  h("div",{class:"row"},field("Audience size",sz),field("Collab you want",g)),
+  h("p",{},save," ",m)));
+}
+
+/* ---------- tabs ---------- */
+function card(c,s){
+ const out=reqs.find(x=>x.from_user===me.id&&x.to_user===c.id);
+ const inc=reqs.find(x=>x.from_user===c.id&&x.to_user===me.id);
+ const act=out?h("span",{class:"ok"},"Request "+out.status):inc?h("span",{class:"ok"},"They sent you a request. See Requests."):
+  h("button",{class:"btn p",onclick:async e=>{
+   const t=e.target;t.disabled=true;
+   const r=await sb.from("collab_requests").insert({from_user:me.id,to_user:c.id});
+   t.textContent=r.error?"Could not send. Try again.":"Request sent ✓";if(r.error)t.disabled=false;
+  }},"Send collab request");
+ return h("div",{class:"card"},
+  h("div",{class:"top"},h("b",{},c.name),h("span",{class:"ok"},Math.round(s/7*100)+"% match")),
+  h("div",{},[c.niche,c.language,c.audience_size].filter(Boolean).map(x=>h("span",{class:"pill"},x))),
+  c.goal&&h("p",{class:"mut"},c.goal),link(c.channel_link)&&h("p",{},link(c.channel_link)),h("p",{},act));
+}
+
+async function tMatches(b){
+ b.append(h("p",{class:"mut"},"Loading…"));
+ const [p,r]=await Promise.all([sb.from("profiles").select("*").neq("id",me.id).limit(300),sb.from("collab_requests").select("*")]);
+ const er=p.error||r.error;
+ if(er)return b.replaceChildren(h("p",{class:"err"},er.message));
+ reqs=r.data;
+ const dist=c=>Math.abs(SIZES.indexOf(c.audience_size)-SIZES.indexOf(prof.audience_size));
+ const sc=c=>(c.niche===prof.niche?3:0)+(c.language===prof.language?2:0)+(c.audience_size===prof.audience_size?2:(dist(c)===1?1:0));
+ const list=p.data.map(c=>({c,s:sc(c)})).sort((a,b)=>b.s-a.s);
+ if(!list.length)return b.replaceChildren(h("div",{class:"card"},"You are one of the first creators here. Invite friends from the Invite tab. Matches appear as people join."));
+ b.replaceChildren(h("p",{class:"mut"},"Sorted by niche, language and audience size."),...list.map(({c,s})=>card(c,s)));
+}
+
+async function tReqs(b){
+ b.append(h("p",{class:"mut"},"Loading…"));
+ const [p,r]=await Promise.all([sb.from("profiles").select("id,name,channel_link").limit(500),sb.from("collab_requests").select("*").order("created_at",{ascending:false})]);
+ const er=p.error||r.error;
+ if(er)return b.replaceChildren(h("p",{class:"err"},er.message));
+ const nm=Object.fromEntries(p.data.map(x=>[x.id,x]));
+ const inc=r.data.filter(x=>x.to_user===me.id),out=r.data.filter(x=>x.from_user===me.id);
+ const answer=(x,st)=>async()=>{await sb.from("collab_requests").update({status:st}).eq("id",x.id);tReqs2()};
+ const tReqs2=()=>{b.replaceChildren();tReqs(b)};
+ const row=(x,otherId,isInc)=>{const o=nm[otherId]||{name:"Creator"};
+  return h("div",{class:"card"},h("div",{class:"top"},h("b",{},o.name),h("span",{class:"ok"},x.status)),
+   isInc&&x.status==="pending"?h("p",{},h("button",{class:"btn p",onclick:answer(x,"accepted")},"Accept")," ",h("button",{onclick:answer(x,"declined")},"Decline")):null,
+   x.status==="accepted"?h("p",{},link(o.channel_link)||"Connected. Reach out on their channel."):null)};
+ b.replaceChildren(h("h2",{},"Received"),inc.length?inc.map(x=>row(x,x.from_user,true)):h("p",{class:"mut"},"No requests yet."),
+  h("h2",{},"Sent"),out.length?out.map(x=>row(x,x.to_user,false)):h("p",{class:"mut"},"You have not sent any requests."));
+}
+
+async function tInvite(b){
+ const url=location.origin+location.pathname+"?ref="+prof.referral_code;
+ const c=await sb.from("profiles").select("id",{count:"exact",head:true}).eq("referred_by",prof.referral_code);
+ const cp=h("button",{onclick:async()=>{try{await navigator.clipboard.writeText(url);cp.textContent="Copied ✓"}catch(e){cp.textContent="Copy failed"}}},"Copy invite link");
+ b.append(h("div",{class:"card"},h("h2",{},"Invite creators"),h("p",{},"Your code"),h("div",{class:"code"},prof.referral_code),
+  h("p",{class:"mut"},url),h("p",{},cp),h("p",{},"Creators who joined with your link: ",h("b",{},c.error?"–":String(c.count||0))),
+  h("p",{class:"mut"},"Rewards (applied by hand during the beta): 1 free AI checkup each for you and a friend; 3 friends = 1 month Premium; 10 friends = Founding Creator badge. Rewards are tools and features, never views or subscribers.")));
+}
+
+function tPrem(b){
+ b.append(h("div",{class:"row"},
+  h("div",{class:"card"},h("h2",{},"Free"),h("div",{class:"price"},"₹0"),h("ul",{},h("li",{},"Profile and matching"),h("li",{},"Collab requests"),h("li",{},"3 AI checkups per month (coming soon)"))),
+  h("div",{class:"card",style:"border-color:var(--ac)"},h("h2",{},"Premium"),h("div",{class:"price"},"₹49",h("span",{class:"mut"}," /month")),
+   h("ul",{},h("li",{},"30 AI uses per month"),h("li",{},"Unlimited collab matching"),h("li",{},"Profile highlight and verified badge")),
+   h("button",{class:"btn p",disabled:""},"Payments coming soon"))));
+}
+
+function tProf(b){profileForm(b,false)}
+
+function viewMain(){
+ const body=h("div",{});
+ const tabs=[["matches","Matches"],["requests","Requests"],["invite","Invite"],["premium","Premium"],["profile","Profile"]];
+ const nav=h("nav",{},tabs.map(([k,l])=>h("button",{class:k===tab?"on":"",onclick:()=>{tab=k;viewMain()}},l)));
+ root.replaceChildren(head(),nav,body);
+ ({matches:tMatches,requests:tReqs,invite:tInvite,premium:tPrem,profile:tProf})[tab](body);
+}
+
+/* ---------- boot ---------- */
+async function boot(){
+ if(!me)return viewAuth();
+ const r=await sb.from("profiles").select("*").eq("id",me.id).maybeSingle();
+ if(r.error){root.replaceChildren(head(),h("p",{class:"err"},r.error.message));return}
+ prof=r.data;
+ if(!prof){const w=h("div",{});root.replaceChildren(head(),h("h2",{},"Set up your creator profile"),h("p",{class:"mut"},"This is what other creators see when you match."),w);return profileForm(w,true)}
+ viewMain();
+}
+sb.auth.onAuthStateChange((ev,s)=>{
+ if(ev==="TOKEN_REFRESHED"||ev==="USER_UPDATED")return;
+ const id=s&&s.user?s.user.id:null;
+ if(id&&me&&me.id===id&&prof)return;
+ me=s?s.user:null;if(!me)prof=null;
+ setTimeout(boot,0);
+});
+</script>
+</body>
+</html>
